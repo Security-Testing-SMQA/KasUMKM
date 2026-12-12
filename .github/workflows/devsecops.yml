@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       inventory_only:
-        description: Sync only the npm dependency inventory
+        description: Sync only the npm and Ruby dependency inventory
         type: boolean
         default: false
 
@@ -38,7 +38,7 @@ jobs:
       devguard-token: ${{ secrets.DEVGUARD_TOKEN }}
 
   sca:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -47,20 +47,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Export and validate the locked npm inventory
+      - name: Export and validate the locked npm and Ruby inventory
         run: |
-          npm sbom --package-lock-only --sbom-format=cyclonedx --ignore-scripts --offline > devguard-sbom.json
-          node <<'NODE'
-          const bom = require('./devguard-sbom.json');
-          const root = bom.metadata?.component?.['bom-ref'];
-          const direct = bom.dependencies?.find(entry => entry.ref === root)?.dependsOn;
-          const packages = new Set(bom.components?.filter(c => c.purl?.startsWith('pkg:npm/')).map(c => c['bom-ref']));
-          if (bom.bomFormat !== 'CycloneDX' || !root || !direct?.length || !direct.every(ref => packages.has(ref))) {
-            throw new Error('Missing or disconnected npm inventory. Refusing to replace the DevGuard SBOM.');
-          }
-          console.log(`Inventory contains ${packages.size} npm components and ${direct.length} direct references.`);
-          NODE
-          git diff --exit-code -- package.json package-lock.json
+          npm sbom --package-lock-only --sbom-format=cyclonedx --ignore-scripts --offline > "$RUNNER_TEMP/npm.cdx.json"
+          ruby .github/scripts/dependency-inventory.rb "$RUNNER_TEMP/npm.cdx.json" devguard-sbom.json
+          git diff --exit-code -- package.json package-lock.json Gemfile Gemfile.lock
       - name: Preserve dependency inventory
         uses: actions/upload-artifact@v4
         with:

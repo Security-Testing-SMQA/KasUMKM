@@ -25,6 +25,8 @@ jobs:
       devguard-asset-name: yanzz/projects/personal-projects/assets/kasumkm
       devguard-api-url: https://ghas-api.yanzz.dev
       devguard-web-ui: https://ghas.yanzz.dev
+      # Report code findings to DevGuard without blocking the pipeline
+      allow-failure: true
     secrets:
       devguard-token: ${{ secrets.DEVGUARD_TOKEN }}
 

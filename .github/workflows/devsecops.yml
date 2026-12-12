@@ -5,12 +5,18 @@ name: DevGuard DevSecOps
 on:
   push:
   workflow_dispatch:
+    inputs:
+      inventory_only:
+        description: Sync only the npm dependency inventory
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   secret-scanning:
+    if: ${{ !inputs.inventory_only }}
     uses: l3montree-dev/devguard-ci-components/.github/workflows/secret-scanning.yml@main
     with:
       devguard-asset-name: yanzz/projects/personal-projects/assets/kasumkm
@@ -20,6 +26,7 @@ jobs:
       devguard-token: ${{ secrets.DEVGUARD_TOKEN }}
 
   sast:
+    if: ${{ !inputs.inventory_only }}
     uses: l3montree-dev/devguard-ci-components/.github/workflows/static-application-security-testing.yml@main
     with:
       devguard-asset-name: yanzz/projects/personal-projects/assets/kasumkm
@@ -32,27 +39,50 @@ jobs:
 
   sca:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Scan dependencies and preserve SBOM
-        uses: docker://ghcr.io/l3montree-dev/devguard/scanner:main
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Export and validate the locked npm inventory
+        run: |
+          npm sbom --package-lock-only --sbom-format=cyclonedx --ignore-scripts --offline > devguard-sbom.json
+          node <<'NODE'
+          const bom = require('./devguard-sbom.json');
+          const root = bom.metadata?.component?.['bom-ref'];
+          const direct = bom.dependencies?.find(entry => entry.ref === root)?.dependsOn;
+          const packages = new Set(bom.components?.filter(c => c.purl?.startsWith('pkg:npm/')).map(c => c['bom-ref']));
+          if (bom.bomFormat !== 'CycloneDX' || !root || !direct?.length || !direct.every(ref => packages.has(ref))) {
+            throw new Error('Missing or disconnected npm inventory. Refusing to replace the DevGuard SBOM.');
+          }
+          console.log(`Inventory contains ${packages.size} npm components and ${direct.length} direct references.`);
+          NODE
+          git diff --exit-code -- package.json package-lock.json
+      - name: Preserve dependency inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: devguard-sbom
+          path: devguard-sbom.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload the validated SBOM to DevGuard
+        # DevGuard v1.20.3. The container only needs read access to the SBOM.
+        uses: docker://ghcr.io/l3montree-dev/devguard/scanner@sha256:a014b177cd12e2a38c68967cb8ddee47976ae8ee06275730ff17a888789d7e52
         with:
           args: >-
             devguard-scanner sca
             --assetName=yanzz/projects/personal-projects/assets/kasumkm
             --apiUrl=https://ghas-api.yanzz.dev
             --token=${{ secrets.DEVGUARD_TOKEN }}
-            --path=/github/workspace
-            --ref=main --defaultRef=main --isTag=false
+            --path=/github/workspace/devguard-sbom.json
+            --ref=${{ github.ref_name }} --defaultRef=${{ github.event.repository.default_branch }} --isTag=${{ github.ref_type == 'tag' }}
             --artifactName=source --failOnRisk=none --failOnCVSS=none
-            --sbomOutputPath=/github/workspace/devguard-sbom.json
-      - name: Preserve dependency inventory
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: devguard-sbom
-          path: devguard-sbom.json
+
   iac:
+    if: ${{ !inputs.inventory_only }}
     uses: l3montree-dev/devguard-ci-components/.github/workflows/iac.yml@main
     with:
       devguard-asset-name: yanzz/projects/personal-projects/assets/kasumkm

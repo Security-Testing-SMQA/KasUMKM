@@ -31,18 +31,27 @@ jobs:
       devguard-token: ${{ secrets.DEVGUARD_TOKEN }}
 
   sca:
-    uses: l3montree-dev/devguard-ci-components/.github/workflows/software-composition-analysis.yml@main
-    with:
-      devguard-asset-name: yanzz/projects/personal-projects/assets/kasumkm
-      devguard-api-url: https://ghas-api.yanzz.dev
-      devguard-web-ui: https://ghas.yanzz.dev
-      # Report findings to DevGuard without blocking the pipeline
-      fail-on-risk: none
-      fail-on-cvss: none
-      allow-failure: true
-    secrets:
-      devguard-token: ${{ secrets.DEVGUARD_TOKEN }}
-
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan dependencies and preserve SBOM
+        uses: docker://ghcr.io/l3montree-dev/devguard/scanner:main
+        with:
+          args: >-
+            devguard-scanner sca
+            --assetName=yanzz/projects/personal-projects/assets/kasumkm
+            --apiUrl=https://ghas-api.yanzz.dev
+            --token=${{ secrets.DEVGUARD_TOKEN }}
+            --path=/github/workspace
+            --ref=main --defaultRef=main --isTag=false
+            --artifactName=source --failOnRisk=none --failOnCVSS=none
+            --sbomOutputPath=/github/workspace/devguard-sbom.json
+      - name: Preserve dependency inventory
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: devguard-sbom
+          path: devguard-sbom.json
   iac:
     uses: l3montree-dev/devguard-ci-components/.github/workflows/iac.yml@main
     with:

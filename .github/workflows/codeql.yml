@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: codeql-${{ github.ref }}
+  group: ${{ github.workflow }}-mobile-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -50,6 +50,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            android/**/*.gradle
+            android/gradle/wrapper/gradle-wrapper.properties
+            package-lock.json
       - if: matrix.language == 'swift'
         name: Prepare iOS pods on the ephemeral runner
         working-directory: ios
@@ -70,7 +75,8 @@ jobs:
         run: |
           ./gradlew --no-daemon --no-build-cache --max-workers=2 \
             --init-script ../.github/scripts/codeql.init.gradle \
-            -Pkotlin.compiler.execution.strategy=in-process :app:compileDebugKotlin
+            -Pkotlin.compiler.execution.strategy=in-process \
+            :app:compileOwnerDebugKotlin :app:compileCashierDebugKotlin
       - if: matrix.language == 'swift'
         name: Compile Swift for the iOS simulator without signing
         working-directory: ios

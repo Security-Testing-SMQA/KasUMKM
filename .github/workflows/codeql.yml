@@ -51,9 +51,13 @@ jobs:
           distribution: temurin
           java-version: '17'
       - if: matrix.language == 'swift'
-        name: Install locked iOS pods
+        name: Prepare iOS pods on the ephemeral runner
         working-directory: ios
-        run: pod install --deployment
+        run: |
+          # Autolinking includes modules missing from the committed Podfile.lock.
+          # Restore tracked build inputs after compilation, before analysis.
+          pod install
+          git diff --exit-code -- '*.swift'
         env:
           COCOAPODS_DISABLE_STATS: 'true'
       - uses: github/codeql-action/init@v4
@@ -63,7 +67,10 @@ jobs:
       - if: matrix.language == 'java-kotlin'
         name: Compile Android sources for CodeQL
         working-directory: android
-        run: ./gradlew --no-daemon --no-build-cache -Pkotlin.compiler.execution.strategy=in-process :app:compileDebugKotlin
+        run: |
+          ./gradlew --no-daemon --no-build-cache --max-workers=2 \
+            --init-script ../.github/scripts/codeql.init.gradle \
+            -Pkotlin.compiler.execution.strategy=in-process :app:compileDebugKotlin
       - if: matrix.language == 'swift'
         name: Compile Swift for the iOS simulator without signing
         working-directory: ios
@@ -72,6 +79,7 @@ jobs:
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/ios-build" \
             ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
             COMPILER_INDEX_STORE_ENABLE=NO -quiet build
+          git restore -- Podfile.lock KasUMKM.xcodeproj/project.pbxproj
       - uses: github/codeql-action/analyze@v4
         with:
           category: /language:${{ matrix.language }}
@@ -105,4 +113,5 @@ jobs:
             devguard-scanner sarif /report.sarif --scannerID=codeql \
             --assetName=yanzz/projects/personal-projects/assets/kasumkm \
             --apiUrl=https://ghas-api.yanzz.dev --ref=main --defaultRef=main --isTag=false \
-            --output=sarif > /dev/null
+            --output=sarif > "$RUNNER_TEMP/response.json"
+          jq -e '.version == "2.1.0" and .runs[0].tool.driver.name == "codeql"' "$RUNNER_TEMP/response.json"

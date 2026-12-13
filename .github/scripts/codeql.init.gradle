@@ -1,0 +1,18 @@
+// Compatibility only for the CodeQL compiler on the ephemeral runner.
+// Keep the legacy libraries and their source intact.
+gradle.beforeProject { project ->
+    if (!project.projectDir.path.contains('/node_modules/')) return
+    project.pluginManager.withPlugin('com.android.library') {
+        if (project.name == 'react-native-intent-launcher') {
+            def legacy = project.configurations.maybeCreate('compile')
+            project.configurations.getByName('implementation').extendsFrom(legacy)
+        }
+        project.androidComponents.finalizeDsl { android ->
+            if (!android.namespace) {
+                def manifest = project.file('src/main/AndroidManifest.xml')
+                def match = manifest.text =~ /package\s*=\s*["']([^"']+)["']/
+                if (match.find()) android.namespace = match.group(1)
+            }
+        }
+    }
+}

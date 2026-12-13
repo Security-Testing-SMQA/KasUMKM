@@ -74,10 +74,22 @@ jobs:
 
   iac:
     if: ${{ !inputs.inventory_only }}
-    uses: l3montree-dev/devguard-ci-components/.github/workflows/iac.yml@main
-    with:
-      devguard-asset-name: yanzz/projects/personal-projects/assets/kasumkm
-      devguard-api-url: https://ghas-api.yanzz.dev
-      devguard-web-ui: https://ghas.yanzz.dev
-    secrets:
-      devguard-token: ${{ secrets.DEVGUARD_TOKEN }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Scan IaC and verify DevGuard's SARIF response
+        env:
+          DEVGUARD_TOKEN: ${{ secrets.DEVGUARD_TOKEN }}
+        run: |
+          # SARIF mode reports findings without treating them as transport errors.
+          test -n "$DEVGUARD_TOKEN"
+          docker run --rm -e DEVGUARD_TOKEN -v "$GITHUB_WORKSPACE:/github/workspace" -w /github/workspace \
+            ghcr.io/l3montree-dev/devguard/scanner@sha256:a014b177cd12e2a38c68967cb8ddee47976ae8ee06275730ff17a888789d7e52 \
+            devguard-scanner iac --path=. --output=sarif \
+            --assetName=yanzz/projects/personal-projects/assets/kasumkm \
+            --apiUrl=https://ghas-api.yanzz.dev --ref="$GITHUB_REF_NAME" \
+            --defaultRef=main --isTag="${{ github.ref_type == 'tag' }}" > "$RUNNER_TEMP/iac.json"
+          jq -e '.version == "2.1.0" and (.runs | length > 0)' "$RUNNER_TEMP/iac.json"

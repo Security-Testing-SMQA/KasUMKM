@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-mobile-${{ github.ref }}
+  group: ${{ github.workflow }}-scan-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -79,13 +79,13 @@ jobs:
             -Pkotlin.compiler.execution.strategy=in-process \
             :app:compileOwnerDebugKotlin :app:compileCashierDebugKotlin
       - if: matrix.language == 'swift'
-        name: Compile Swift for the iOS simulator without signing
+        name: Compile tracked Swift sources against CocoaPods headers
         working-directory: ios
         run: |
-          xcodebuild -workspace KasUMKM.xcworkspace -scheme KasUMKM -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/ios-build" \
-            ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
-            COMPILER_INDEX_STORE_ENABLE=NO -quiet build
+          # Compile Swift objects only. Linking the simulator app would build all C++ pods.
+          xcodebuild -project KasUMKM.xcodeproj -target KasUMKM -configuration Debug \
+            -sdk iphonesimulator -showBuildSettings -json > "$RUNNER_TEMP/settings.json"
+          python3 ../.github/scripts/codeql-swift.py
           git restore -- Podfile.lock KasUMKM.xcodeproj/project.pbxproj
       - uses: github/codeql-action/analyze@v4
         with:

@@ -74,6 +74,7 @@ jobs:
         working-directory: android
         run: |
           ./gradlew --no-daemon --no-build-cache --max-workers=2 \
+            "-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8" \
             --init-script ../.github/scripts/codeql.init.gradle \
             -Pkotlin.compiler.execution.strategy=in-process \
             :app:compileOwnerDebugKotlin :app:compileCashierDebugKotlin

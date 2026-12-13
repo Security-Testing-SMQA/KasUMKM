@@ -43,7 +43,7 @@ for (const language of languages) {
           if (text) snippets++;
           return {physicalLocation: {artifactLocation: {uri: artifactLocation.uri},
             region: region && {startLine: region.startLine, endLine: region.endLine ?? region.startLine,
-              snippet: {text: text ?? '[Cuplikan tidak tersedia untuk lokasi ini]'},
+              snippet: {text: text ?? '[No snippet is available for this location]'},
               startColumn: region.startColumn, endColumn: region.endColumn}}};
         })};
     });

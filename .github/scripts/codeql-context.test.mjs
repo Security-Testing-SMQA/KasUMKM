@@ -30,7 +30,7 @@ test('only reads tracked sources and locked packages and masks sensitive values'
   assert.deepEqual(read('a.js').lines, ['[redacted]', 'apply(secretKey, x ? y : z);', '[redacted]', '[redacted]', '[redacted]']);
   assert.equal(read('untracked.js').lines, undefined);
   assert.equal(read('node_modules/demo/b.java').lines[0], 'example');
-  assert.match(describe('Test', read('node_modules/demo/b.java')), /Dependency npm/);
+  assert.match(describe('Test', read('node_modules/demo/b.java')), /npm dependency/);
   for (const path of ['../a.js', '%2E%2E/a.js', '/etc/passwd', 'node_modules/other/a.ts', 'C:%5Ca.js']) {
     assert.throws(() => read(path));
   }
@@ -47,5 +47,5 @@ test('exposes CodeQL guidance in Rule Details without discarding original help',
   assert.match(rule.fullDescription.markdown, /5.0\/10[\s\S]*Impact.[\s\S]*Fix.\nCheck./);
   assert(!rule.fullDescription.markdown.includes('Example code'));
   assert.equal(rule.help, help);
-  assert(explain({id: 'demo'}).fullDescription.markdown.includes('Verifikasi'));
+  assert(explain({id: 'demo'}).fullDescription.markdown.includes('How to verify'));
 });

@@ -19,12 +19,12 @@ export function sourceReader(root, packages, tracked) {
     assert(!/[\x00-\x1f\\:]/.test(file) && !path.isAbsolute(file) &&
       !file.split('/').some(s => !s || s === '.' || s === '..'), 'Unsafe SARIF source path');
     const dependency = file.startsWith('node_modules/');
-    let origin = 'Kode proyek';
+    let origin = 'Project code';
     if (dependency) {
       const key = file.match(/^node_modules\/(?:@[^/]+\/)?[^/]+(?=\/)/)?.[0];
       const pkg = packages[key];
       assert(pkg?.integrity && !pkg.link, 'Dependency is not integrity-locked');
-      origin = 'Dependency npm · ' + key.slice('node_modules/'.length);
+      origin = 'npm dependency · ' + key.slice('node_modules/'.length);
     }
     const entry = {origin, dependency};
     cache.set(uri, entry);
@@ -85,18 +85,18 @@ export function explain(rule) {
     .map(t => t.split('/').at(-1).toUpperCase());
   const meta = [score && 'Security severity ' + score + '/10', ...tags].filter(Boolean).join(' · ');
   const intro = help.split(/\n##\s/)[0].replace(/^# .*\n/, '').trim();
-  const advice = recommendation || help || 'Periksa kondisi yang dilaporkan dan uji perubahan dengan kasus regresi.';
-  const markdown = [meta, '**Masalah dan dampak**', intro || summary,
-    '**Cara memperbaiki**', advice, '**Verifikasi**',
-    'Uji perilaku sebelum dan sesudah perubahan, lalu jalankan ulang CodeQL dan periksa lokasi yang sama.']
+  const advice = recommendation || help || 'Review the reported behavior and add a regression test for the expected result.';
+  const markdown = [meta, '**Issue and impact**', intro || summary,
+    '**How to fix**', advice, '**How to verify**',
+    'Compare the behavior before and after the change. Check the same location in the next CodeQL report.']
     .filter(Boolean).join('\n\n');
   return {...rule, name: title, fullDescription: {text: summary, markdown}};
 }
 
 export function describe(message, source) {
   const guidance = source.dependency
-    ? 'Cek apakah aplikasi memakai fungsi ini. Cari rilis dengan perbaikan dari pengelola paket, lalu uji kompatibilitasnya. Hindari mengedit node_modules langsung.'
-    : 'Periksa baris yang disorot dan ikuti rekomendasi di Rule Details.';
-  const display = sensitive.test(message) && literal.test(message) ? 'Lihat Rule Details untuk penjelasan.' : message;
+    ? 'Check whether the app uses this feature. Review the package release notes for a fix and test compatibility. Avoid editing node_modules directly.'
+    : 'Review the highlighted lines and the recommendation in Rule Details.';
+  const display = sensitive.test(message) && literal.test(message) ? 'See Rule Details for an explanation.' : message;
   return '**' + source.origin + '**\n' + display + '\n' + guidance;
 }

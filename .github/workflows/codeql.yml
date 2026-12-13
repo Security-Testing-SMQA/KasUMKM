@@ -105,7 +105,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          sparse-checkout: .github/scripts
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate reporting and restore locked source files
+        run: |
+          node --test .github/scripts/codeql-context.test.mjs
+          npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+          git diff --exit-code
       - name: Collect GitHub analyses for this commit
         env:
           GH_TOKEN: ${{ github.token }}

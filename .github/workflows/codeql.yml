@@ -1,0 +1,108 @@
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '23 1 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    permissions:
+      contents: read
+      security-events: write
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {language: actions, os: ubuntu-24.04, mode: none}
+          - {language: javascript-typescript, os: ubuntu-24.04, mode: none}
+          - {language: ruby, os: ubuntu-24.04, mode: none}
+          - {language: java-kotlin, os: ubuntu-24.04, mode: manual}
+          - {language: swift, os: macos-15, mode: manual}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - if: matrix.mode == 'manual'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - if: matrix.mode == 'manual'
+        name: Prepare React Native build tools on the runner
+        run: npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+      - if: matrix.language == 'java-kotlin'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - if: matrix.language == 'swift'
+        name: Install locked iOS pods
+        working-directory: ios
+        run: pod install --deployment
+        env:
+          COCOAPODS_DISABLE_STATS: 'true'
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.mode }}
+      - if: matrix.language == 'java-kotlin'
+        name: Compile Android sources for CodeQL
+        working-directory: android
+        run: ./gradlew --no-daemon --no-build-cache -Pkotlin.compiler.execution.strategy=in-process :app:compileDebugKotlin
+      - if: matrix.language == 'swift'
+        name: Compile Swift for the iOS simulator without signing
+        working-directory: ios
+        run: |
+          xcodebuild -workspace KasUMKM.xcworkspace -scheme KasUMKM -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/ios-build" \
+            ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO -quiet build
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}
+          wait-for-processing: true
+
+  sync:
+    name: Publish complete CodeQL report to DevGuard
+    needs: analyze
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Collect GitHub analyses for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/codeql-report.mjs "$RUNNER_TEMP/codeql.sarif"
+      - name: Publish with a separate scanner ID
+        env:
+          DEVGUARD_TOKEN: ${{ secrets.DEVGUARD_TOKEN }}
+        run: |
+          test -n "$DEVGUARD_TOKEN"
+          docker run --rm -e DEVGUARD_TOKEN -v "$RUNNER_TEMP/codeql.sarif:/report.sarif:ro" \
+            ghcr.io/l3montree-dev/devguard/scanner@sha256:a014b177cd12e2a38c68967cb8ddee47976ae8ee06275730ff17a888789d7e52 \
+            devguard-scanner sarif /report.sarif --scannerID=codeql \
+            --assetName=yanzz/projects/personal-projects/assets/kasumkm \
+            --apiUrl=https://ghas-api.yanzz.dev --ref=main --defaultRef=main --isTag=false \
+            --output=sarif > /dev/null
